@@ -4,7 +4,7 @@ import pytest
 
 from meeting_hub import config, db
 
-SAMPLE_TRANSCRIPT_PATH = Path(__file__).resolve().parent.parent / "sample_transcript.md"
+SAMPLE_TRANSCRIPT_PATH = Path(__file__).resolve().parent / "fixtures" / "sample_transcript.md"
 
 
 @pytest.fixture(autouse=True)

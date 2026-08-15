@@ -2,7 +2,7 @@
 
 A local-first meeting assistant: turn an audio recording or a pasted transcript into a reviewed summary, a master report, and preview-only drafts for email and Trello — without ever sending, pushing, or scheduling anything without your explicit confirmation.
 
-Built as a working first version (MVP) of the app described in [`Meeting_Hub_Planning_Prompt.md`](./Meeting_Hub_Planning_Prompt.md), following the approach in [`App_Planning_Guide.md`](./App_Planning_Guide.md).
+Built as a working first version (MVP) of the app described in `Meeting_Hub_Planning_Prompt.md`, following the approach in `App_Planning_Guide.md` (kept locally under `docs/`, not tracked in this repo).
 
 ## What it does
 
@@ -28,7 +28,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Open the printed local URL, click **+ New Meeting**, and try it with [`sample_transcript.md`](./sample_transcript.md) or [`sample_transcript_2.md`](./sample_transcript_2.md) as the pasted text script.
+Open the printed local URL, click **+ New Meeting**, and try it with [`tests/fixtures/sample_transcript.md`](./tests/fixtures/sample_transcript.md) as the pasted text script.
 
 ## Test
 
