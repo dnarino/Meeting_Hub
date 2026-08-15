@@ -61,10 +61,15 @@ def engine_label(engine: str | None) -> str:
     return "AI-generated (Claude)" if engine == "claude" else "Heuristic fallback"
 
 
+def format_when(meeting: dict) -> str:
+    time = meeting.get("meeting_time")
+    return f"{meeting['meeting_date']} {time}" if time else meeting["meeting_date"]
+
+
 def export_docx(data: ReportData, out_path: Path) -> Path:
     doc = Document()
     doc.add_heading(
-        f"{data.meeting['name']} — {data.meeting['meeting_date']}", level=1
+        f"{data.meeting['name']} — {format_when(data.meeting)}", level=1
     )
 
     doc.add_heading("Attendees", level=2)
@@ -122,7 +127,7 @@ def export_pdf(data: ReportData, out_path: Path) -> Path:
         pdf.set_font("Helvetica", "", 11)
 
     pdf.set_font("Helvetica", "B", 16)
-    line(10, f"{data.meeting['name']} - {data.meeting['meeting_date']}")
+    line(10, f"{data.meeting['name']} - {format_when(data.meeting)}")
 
     section("Attendees")
     for a in data.attendees:

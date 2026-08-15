@@ -9,15 +9,15 @@ from email.message import EmailMessage
 from pathlib import Path
 
 from meeting_hub import config
-from meeting_hub.report import ReportData, engine_label
+from meeting_hub.report import ReportData, engine_label, format_when
 
 
 def build_email_draft(data: ReportData) -> tuple[str, str]:
     subject = (
-        f"Meeting summary: {data.meeting['name']} ({data.meeting['meeting_date']})"
+        f"Meeting summary: {data.meeting['name']} ({format_when(data.meeting)})"
     )
     lines = [
-        f"Summary of {data.meeting['name']} — {data.meeting['meeting_date']}",
+        f"Summary of {data.meeting['name']} — {format_when(data.meeting)}",
         "",
         "Action items:",
     ]
@@ -95,7 +95,7 @@ def build_trello_card(action_item: dict, meeting: dict) -> dict:
         "name": action_item["description"][:200],
         "desc": (
             f"Owner: {owner}{owner_note}\n\n"
-            f"Source meeting: {meeting['name']} — {meeting['meeting_date']}\n\n"
+            f"Source meeting: {meeting['name']} — {format_when(meeting)}\n\n"
             f"{action_item['source_snippet']}"
         ),
         "labels": [meeting["name"]],

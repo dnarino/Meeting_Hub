@@ -12,9 +12,16 @@ from meeting_hub.models import FollowUpCandidate, Summary, TranscriptSegment
 
 
 def start_meeting(
-    name: str, meeting_date: str, source_type: str, attendees_raw: list[dict]
+    name: str,
+    meeting_date: str,
+    source_type: str,
+    attendees_raw: list[dict],
+    meeting_time: str | None = None,
+    department: str | None = None,
 ) -> int:
-    meeting_id = db.create_meeting(name, meeting_date, source_type)
+    meeting_id = db.create_meeting(
+        name, meeting_date, source_type, meeting_time=meeting_time, department=department
+    )
     if attendees_raw:
         db.add_attendees(meeting_id, attendees_raw)
     return meeting_id

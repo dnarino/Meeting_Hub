@@ -3,7 +3,7 @@
 `meeting_hub.pipeline`, which is also what the test suite exercises.
 """
 
-import re
+import datetime
 import tempfile
 from pathlib import Path
 
@@ -21,23 +21,14 @@ STEP_NAMES = {
     7: "Archive & Manage Recordings",
 }
 
-_ATTENDEE_LINE_RE = re.compile(r"^(?P<name>[^<]+?)(?:\s*<(?P<email>[^>]+)>)?$")
+SUBSTEP_NAMES = {1: "Meeting Details", 2: "Input Type", 3: "Attendees"}
 
-
-def _parse_attendees(text: str) -> list[dict]:
-    attendees = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        m = _ATTENDEE_LINE_RE.match(line)
-        if m:
-            attendees.append(
-                {"name": m.group("name").strip(), "email": m.group("email")}
-            )
-        else:
-            attendees.append({"name": line, "email": None})
-    return attendees
+_DEPARTMENT_COLORS = {
+    "RRHH": "violet",
+    "Sales": "green",
+    "IT": "blue",
+    "I+D": "orange",
+}
 
 
 def _goto(page: str, step: int | None = None) -> None:
@@ -48,7 +39,24 @@ def _goto(page: str, step: int | None = None) -> None:
 
 
 def _reset_wizard_state() -> None:
-    for key in ("meeting_id", "source_type", "audio_path", "text_input", "summary"):
+    for key in (
+        "meeting_id",
+        "source_type",
+        "audio_path",
+        "text_input",
+        "summary",
+        "substep",
+        "new_name",
+        "new_date",
+        "new_time",
+        "new_department",
+        "new_source_type",
+        "new_text",
+        "new_audio_bytes",
+        "new_audio_filename",
+        "attendee_rows",
+        "next_attendee_row_id",
+    ):
         st.session_state.pop(key, None)
     st.session_state.step = 1
 
@@ -64,6 +72,17 @@ def _status_to_step(status: str) -> int:
 
 
 # --- Home ---
+
+
+def _group_meetings_by_day(meetings: list) -> list[tuple[str, list]]:
+    by_day: dict[str, list] = {}
+    for m in meetings:
+        by_day.setdefault(m["meeting_date"], []).append(m)
+    for day_meetings in by_day.values():
+        day_meetings.sort(
+            key=lambda m: (m["meeting_time"] is None, m["meeting_time"] or "")
+        )
+    return sorted(by_day.items(), key=lambda pair: pair[0], reverse=True)
 
 
 def render_home() -> None:
@@ -83,16 +102,39 @@ def render_home() -> None:
         st.info("No meetings yet. Start a new one above.")
         return
 
-    for m in meetings:
-        cols = st.columns([3, 2, 2, 1])
-        cols[0].write(f"**{m['name']}**")
-        cols[1].write(m["meeting_date"])
-        cols[2].write(m["status"])
-        if cols[3].button("Open", key=f"open_{m['id']}"):
-            st.session_state.meeting_id = m["id"]
-            st.session_state.source_type = m["source_type"]
-            st.session_state.pop("summary", None)
-            _goto("wizard", _status_to_step(m["status"]))
+    selected_departments = st.pills(
+        "Filter by department",
+        config.DEPARTMENTS,
+        selection_mode="multi",
+        default=config.DEPARTMENTS,
+    ) or []
+
+    for day, day_meetings in _group_meetings_by_day(meetings):
+        visible = [
+            m
+            for m in day_meetings
+            if not m["department"] or m["department"] in selected_departments
+        ]
+        if not visible:
+            continue
+
+        st.markdown(f"#### {day}")
+        for m in visible:
+            cols = st.columns([1, 3, 2, 2, 1])
+            cols[0].write(m["meeting_time"] or "—")
+            cols[1].write(f"**{m['name']}**")
+            with cols[2]:
+                if m["department"]:
+                    st.badge(
+                        m["department"],
+                        color=_DEPARTMENT_COLORS.get(m["department"], "gray"),
+                    )
+            cols[3].write(m["status"])
+            if cols[4].button("Open", key=f"open_{m['id']}"):
+                st.session_state.meeting_id = m["id"]
+                st.session_state.source_type = m["source_type"]
+                st.session_state.pop("summary", None)
+                _goto("wizard", _status_to_step(m["status"]))
 
 
 # --- Wizard shell ---
@@ -125,22 +167,58 @@ def render_wizard() -> None:
 
 
 def render_upload() -> None:
-    name = st.text_input("Meeting name", value=st.session_state.get("new_name", ""))
-    date = st.date_input("Meeting date")
-    source_type = st.radio("Input type", ["Text script", "Audio file"], horizontal=True)
+    substep = st.session_state.get("substep", 1)
+    st.session_state.substep = substep
+    st.caption(f"Sub-step {substep}/3 — {SUBSTEP_NAMES[substep]}")
+    {
+        1: _render_upload_details,
+        2: _render_upload_input,
+        3: _render_upload_attendees,
+    }[substep]()
 
-    audio_bytes = None
-    audio_filename = None
-    text_value = None
+
+def _render_upload_details() -> None:
+    name = st.text_input("Meeting name", value=st.session_state.get("new_name", ""))
+    date = st.date_input(
+        "Meeting date", value=st.session_state.get("new_date") or datetime.date.today()
+    )
+    time = st.time_input(
+        "Meeting time", value=st.session_state.get("new_time") or datetime.time(9, 0)
+    )
+    current_dept = st.session_state.get("new_department")
+    dept_index = (
+        config.DEPARTMENTS.index(current_dept) if current_dept in config.DEPARTMENTS else 0
+    )
+    department = st.selectbox("Department / Subject", config.DEPARTMENTS, index=dept_index)
+
+    if st.button("Next →", type="primary"):
+        if not name.strip():
+            st.error("Meeting name is required.")
+            return
+        st.session_state.new_name = name.strip()
+        st.session_state.new_date = date
+        st.session_state.new_time = time
+        st.session_state.new_department = department
+        st.session_state.substep = 2
+        st.rerun()
+
+
+def _render_upload_input() -> None:
+    options = ["Text script", "Audio file"]
+    index = 1 if st.session_state.get("new_source_type") == "audio" else 0
+    source_type = st.radio("Input type", options, index=index, horizontal=True)
 
     if source_type == "Audio file":
         uploaded = st.file_uploader(
             "Upload a meeting recording",
             type=["wav", "mp3", "m4a", "ogg", "flac", "webm"],
+            key="new_audio_uploader",
         )
         if uploaded is not None:
-            audio_bytes = uploaded.getvalue()
-            audio_filename = uploaded.name
+            st.session_state.new_audio_bytes = uploaded.getvalue()
+            st.session_state.new_audio_filename = uploaded.name
+        elif st.session_state.get("new_audio_filename"):
+            st.caption(f"Previously selected: {st.session_state.new_audio_filename}")
     else:
         text_value = st.text_area(
             "Paste a transcript or script",
@@ -148,44 +226,136 @@ def render_upload() -> None:
             height=250,
             placeholder="**Speaker Name:** what they said\n**Other Speaker:** ...",
         )
+        st.session_state.new_text = text_value
 
-    attendees_text = st.text_area(
-        "Attendees (one per line, e.g. 'Jane Doe <jane@example.com>' or just a name)",
-        value=st.session_state.get("new_attendees", ""),
-        height=120,
+    col_back, col_next = st.columns(2)
+    if col_back.button("← Back"):
+        st.session_state.substep = 1
+        st.rerun()
+
+    if col_next.button("Next →", type="primary"):
+        internal_source_type = "audio" if source_type == "Audio file" else "text"
+        if internal_source_type == "audio" and not st.session_state.get("new_audio_bytes"):
+            st.error("Please upload an audio file.")
+            return
+        if internal_source_type == "text" and not (
+            st.session_state.get("new_text") or ""
+        ).strip():
+            st.error("Please paste a transcript.")
+            return
+        st.session_state.new_source_type = internal_source_type
+        st.session_state.substep = 3
+        st.rerun()
+
+
+def _consent_script_text(name: str, date, time) -> str:
+    when = f"{date.isoformat()} at {time.strftime('%H:%M')}" if date and time else "today"
+    return (
+        f'Before we begin "{name}" ({when}), I want to note for the record: '
+        "this meeting is being recorded via Meeting Hub for internal note-taking, "
+        "transcription, and summary purposes. The recording may be transcribed "
+        "and summarized using AI. If you have any objection to being recorded, "
+        "please raise it now. By remaining on this call, you confirm you've been "
+        "notified.\n\n"
+        "[Placeholder wording for MVP testing only — not reviewed legal language.]"
     )
 
-    if st.button("Start Meeting", type="primary"):
-        if not name.strip():
-            st.error("Meeting name is required.")
-            return
-        attendees_raw = _parse_attendees(attendees_text)
+
+def _render_upload_attendees() -> None:
+    if "attendee_rows" not in st.session_state:
+        st.session_state.attendee_rows = [{"row_id": 0, "name": "", "email": ""}]
+        st.session_state.next_attendee_row_id = 1
+
+    with st.expander("📜 Consent script to read aloud", expanded=True):
+        st.caption(
+            "Fictional placeholder wording for this MVP — not reviewed legal "
+            "language. Replace with your organization's actual consent script "
+            "before real use."
+        )
+        st.text_area(
+            "Script",
+            value=_consent_script_text(
+                st.session_state.get("new_name", "this meeting"),
+                st.session_state.get("new_date"),
+                st.session_state.get("new_time"),
+            ),
+            height=150,
+            disabled=True,
+            label_visibility="collapsed",
+        )
+
+    st.subheader("Attendees")
+    for row in st.session_state.attendee_rows:
+        c1, c2, c3 = st.columns([3, 3, 1])
+        row["name"] = c1.text_input(
+            "Name", value=row["name"], key=f"att_name_{row['row_id']}"
+        )
+        row["email"] = c2.text_input(
+            "Email (optional)", value=row["email"], key=f"att_email_{row['row_id']}"
+        )
+        with c3:
+            st.write("")
+            if st.button("🗑", key=f"att_del_{row['row_id']}"):
+                st.session_state.attendee_rows = [
+                    r
+                    for r in st.session_state.attendee_rows
+                    if r["row_id"] != row["row_id"]
+                ]
+                st.rerun()
+
+    if st.button("+ Add attendee"):
+        st.session_state.attendee_rows.append(
+            {"row_id": st.session_state.next_attendee_row_id, "name": "", "email": ""}
+        )
+        st.session_state.next_attendee_row_id += 1
+        st.rerun()
+
+    col_back, col_submit = st.columns(2)
+    if col_back.button("← Back"):
+        st.session_state.substep = 2
+        st.rerun()
+
+    if col_submit.button("Start Meeting", type="primary"):
+        attendees_raw = [
+            {"name": r["name"].strip(), "email": (r["email"].strip() or None)}
+            for r in st.session_state.attendee_rows
+            if r["name"].strip()
+        ]
         if not attendees_raw:
             st.error("At least one attendee is required.")
             return
 
-        internal_source_type = "audio" if source_type == "Audio file" else "text"
-        if internal_source_type == "audio" and not audio_bytes:
-            st.error("Please upload an audio file.")
+        source_type = st.session_state.get("new_source_type", "text")
+        if source_type == "audio" and not st.session_state.get("new_audio_bytes"):
+            st.error("Please go back and upload an audio file.")
             return
-        if internal_source_type == "text" and not text_value.strip():
-            st.error("Please paste a transcript.")
+        if source_type == "text" and not (st.session_state.get("new_text") or "").strip():
+            st.error("Please go back and paste a transcript.")
             return
 
+        meeting_date = st.session_state["new_date"]
+        meeting_time = st.session_state.get("new_time")
         meeting_id = pipeline.start_meeting(
-            name.strip(), date.isoformat(), internal_source_type, attendees_raw
+            st.session_state["new_name"],
+            meeting_date.isoformat(),
+            source_type,
+            attendees_raw,
+            meeting_time=meeting_time.strftime("%H:%M") if meeting_time else None,
+            department=st.session_state.get("new_department"),
         )
         st.session_state.meeting_id = meeting_id
-        st.session_state.source_type = internal_source_type
+        st.session_state.source_type = source_type
 
-        if internal_source_type == "audio":
-            suffix = Path(audio_filename).suffix or ".wav"
+        if source_type == "audio":
+            audio_bytes = st.session_state["new_audio_bytes"]
+            filename = st.session_state.get("new_audio_filename") or "recording.wav"
+            suffix = Path(filename).suffix or ".wav"
             fd, tmp_path = tempfile.mkstemp(suffix=suffix)
             with open(fd, "wb") as f:
                 f.write(audio_bytes)
             st.session_state.audio_path = tmp_path
         else:
-            st.session_state.text_input = text_value
+            st.session_state.text_input = st.session_state["new_text"]
 
         st.session_state.pop("transcribed_for", None)
         _goto("wizard", 2)

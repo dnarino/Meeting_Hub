@@ -15,6 +15,9 @@ for _dir in (DATA_DIR, ARCHIVE_DIR, OUTBOX_DIR, TRELLO_LOG_DIR, REPORTS_DIR):
 
 TRELLO_LOG_PATH = TRELLO_LOG_DIR / "trello_cards.jsonl"
 
+# --- meeting metadata ---
+DEPARTMENTS = ["RRHH", "Sales", "IT", "I+D"]
+
 # --- transcription ---
 WHISPER_MODEL_SIZE = "base"  # "small" is a more accurate, slower/heavier alternative
 LOW_CONFIDENCE_THRESHOLD = 0.55

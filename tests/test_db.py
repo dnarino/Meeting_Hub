@@ -36,6 +36,57 @@ def test_meeting_round_trips_across_a_fresh_connection():
     assert segments[0]["text"] == "Hello"
 
 
+def test_meeting_time_and_department_round_trip():
+    meeting_id = db.create_meeting(
+        "Sprint Planning", "2026-08-15", "text", meeting_time="14:00", department="IT"
+    )
+    reloaded = db.get_meeting(meeting_id)
+    assert reloaded["meeting_time"] == "14:00"
+    assert reloaded["department"] == "IT"
+
+
+def test_meeting_time_and_department_default_to_none():
+    meeting_id = db.create_meeting("Untyped Meeting", "2026-08-15", "text")
+    reloaded = db.get_meeting(meeting_id)
+    assert reloaded["meeting_time"] is None
+    assert reloaded["department"] is None
+
+
+def test_init_db_migrates_missing_columns_without_losing_data():
+    # Simulate a DB created before meeting_time/department existed.
+    with db.get_connection() as conn:
+        conn.execute("DROP TABLE meetings")
+        conn.execute(
+            """
+            CREATE TABLE meetings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                meeting_date TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                source_type TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'draft'
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO meetings (name, meeting_date, created_at, source_type) "
+            "VALUES ('Legacy Meeting', '2026-01-01', '2026-01-01T00:00:00', 'text')"
+        )
+
+    db.init_db()  # should ALTER TABLE, not fail, and keep the existing row
+
+    with db.get_connection() as conn:
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(meetings)")}
+    assert "meeting_time" in cols
+    assert "department" in cols
+
+    meetings = db.list_meetings()
+    assert len(meetings) == 1
+    assert meetings[0]["name"] == "Legacy Meeting"
+    assert meetings[0]["meeting_time"] is None
+    assert meetings[0]["department"] is None
+
+
 def test_recordings_older_than_filters_by_created_at(monkeypatch):
     meeting_id = db.create_meeting("Test Meeting", "2026-08-12", "audio")
     recording_id = db.create_recording(meeting_id, "call.wav", "/tmp/call.wav", 1234)

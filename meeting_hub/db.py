@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS meetings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     meeting_date TEXT NOT NULL,
+    meeting_time TEXT,
+    department TEXT,
     created_at TEXT NOT NULL,
     source_type TEXT NOT NULL CHECK(source_type IN ('audio','text')),
     status TEXT NOT NULL DEFAULT 'draft',
@@ -100,6 +102,13 @@ def get_connection():
 def init_db() -> None:
     with get_connection() as conn:
         conn.executescript(_SCHEMA)
+        # Migration for DBs created before meeting_time/department existed —
+        # ALTER rather than drop, so any meetings already on disk survive.
+        existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(meetings)")}
+        if "meeting_time" not in existing_cols:
+            conn.execute("ALTER TABLE meetings ADD COLUMN meeting_time TEXT")
+        if "department" not in existing_cols:
+            conn.execute("ALTER TABLE meetings ADD COLUMN department TEXT")
 
 
 def _now() -> str:
@@ -109,12 +118,19 @@ def _now() -> str:
 # --- meetings ---
 
 
-def create_meeting(name: str, meeting_date: str, source_type: str) -> int:
+def create_meeting(
+    name: str,
+    meeting_date: str,
+    source_type: str,
+    meeting_time: str | None = None,
+    department: str | None = None,
+) -> int:
     with get_connection() as conn:
         cur = conn.execute(
-            "INSERT INTO meetings (name, meeting_date, created_at, source_type) "
-            "VALUES (?, ?, ?, ?)",
-            (name, meeting_date, _now(), source_type),
+            "INSERT INTO meetings "
+            "(name, meeting_date, meeting_time, department, created_at, source_type) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (name, meeting_date, meeting_time, department, _now(), source_type),
         )
         return cur.lastrowid
 
